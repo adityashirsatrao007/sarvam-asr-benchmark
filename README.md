@@ -11,6 +11,11 @@ hires for evaluation work: this repo is a working answer to the question
 code-mixed speech?"* — with the harness, the metric definitions and the
 reporting already in place.
 
+## Part of a set
+
+Four small Indian-language AI evaluation harnesses, each reproducible with no API key:
+[voice-agent regression](https://github.com/adityashirsatrao007/voice-agent-regression) · [document extraction](https://github.com/adityashirsatrao007/sarvam-vision-doc-extract) · [Indic RAG evals](https://github.com/adityashirsatrao007/indic-rag-evals).
+
 ---
 
 ## Quickstart (no install, no network, no API key)
