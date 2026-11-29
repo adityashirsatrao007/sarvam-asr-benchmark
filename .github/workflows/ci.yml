@@ -2,23 +2,34 @@ name: ci
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
 
+      # `python` exists on both runners after setup-python. The Windows leg
+      # catches path assumptions (POSIX "/abs/..." vs drive letters).
       - name: Unit tests
-        run: PYTHONPATH=src python3 -m unittest discover -s tests -v
+        run: python -m unittest discover -s tests -v
+        env:
+          PYTHONPATH: src
 
       - name: Generate sample clips
-        run: python3 scripts/make_sample_audio.py
+        run: python scripts/make_sample_audio.py
 
       - name: CLI smoke (mock provider, offline)
-        run: PYTHONPATH=src python3 -m asrbench run --out results --quiet
+        run: python -m asrbench run --out results --quiet
+        env:
+          PYTHONPATH: src
