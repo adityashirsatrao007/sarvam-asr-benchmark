@@ -37,8 +37,12 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(utterance.language, "hi")
         self.assertEqual(utterance.domain, "telephony")
         self.assertEqual(utterance.dataset, "sample")
-        # resolved against the drive on Windows, unchanged on POSIX
-        self.assertEqual(utterance.audio_path, str(Path("/abs/u1.wav").resolve()))
+        # An absolute POSIX path stays absolute; Windows may attach a drive, so
+        # assert the shape rather than a literal that depends on the runner.
+        resolved = Path(utterance.audio_path)
+        self.assertTrue(resolved.is_absolute())
+        self.assertEqual(resolved.name, "u1.wav")
+        self.assertEqual(resolved.parent.name, "abs")
 
     def test_malformed_manifests_name_the_problem(self) -> None:
         # Each case pins the exact diagnostic: a user must be told which file,
