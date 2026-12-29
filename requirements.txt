@@ -3,6 +3,7 @@
 # Optional providers — install only what you use:
 # requests>=2.31          # --provider sarvam
 # faster-whisper>=1.0     # --provider whisper
+# sherpa-onnx          # --provider whisper-onnx
 #
 # Dev:
 # pytest>=7               # optional; tests also run under plain unittest

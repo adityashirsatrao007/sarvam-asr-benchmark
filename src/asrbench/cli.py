@@ -1,4 +1,4 @@
-"""Command line interface: ``python3 -m asrbench {run,report}``."""
+"""Command line interface: ``python3 -m asrbench {run,report,compare}``."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from .compare import render_comparison
 from .manifest import ManifestError, load_manifest
 from .providers import ProviderError, create_provider
 from .report import (
@@ -33,9 +34,9 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     run.add_argument(
         "--provider",
-        choices=("mock", "sarvam", "whisper"),
+        choices=("mock", "sarvam", "whisper", "whisper-onnx"),
         default="mock",
-        help="mock = offline pipeline check (default); sarvam/whisper = real ASR",
+        help="mock = offline pipeline check (default); the others = real ASR",
     )
     run.add_argument("--out", type=Path, default=DEFAULT_OUT)
     run.add_argument(
@@ -54,6 +55,13 @@ def build_parser() -> argparse.ArgumentParser:
     report.add_argument("--results", type=Path, default=DEFAULT_OUT / "results.csv")
     report.add_argument("--out", type=Path, default=DEFAULT_OUT / "report.md")
     report.add_argument("--title", default="ASR benchmark")
+
+    compare = subparsers.add_parser(
+        "compare", help="compare two saved runs of the same clips"
+    )
+    compare.add_argument("first", type=Path, help="results.csv of the reference run")
+    compare.add_argument("second", type=Path, help="results.csv of the other run")
+    compare.add_argument("--out", type=Path, default=None, help="also write markdown")
     return parser
 
 
@@ -112,6 +120,18 @@ def _cmd_report(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_compare(args: argparse.Namespace) -> int:
+    table = render_comparison(
+        read_results_csv(args.first), read_results_csv(args.second)
+    )
+    print(table)
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(table, encoding="utf-8")
+        print(f"wrote {args.out}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # Windows consoles default to a legacy code page that cannot encode the
     # rupee sign or Devanagari; force UTF-8 so JSON output is portable.
@@ -122,6 +142,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "run":
             return _cmd_run(args)
+        if args.command == "compare":
+            return _cmd_compare(args)
         return _cmd_report(args)
     except (ManifestError, ResultsError, ProviderError, FileNotFoundError) as exc:
         print(f"error: {exc}", file=sys.stderr)
