@@ -9,8 +9,10 @@ from __future__ import annotations
 import importlib.util
 import os
 import re
+import struct
 import tempfile
 import unittest
+import wave
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,6 +23,7 @@ from asrbench.providers.sarvam_api import (
     _extract_transcript,
     _load_dotenv,
 )
+from asrbench.providers.whisper_onnx import find_model_files, read_pcm16_mono
 
 HAVE_REQUESTS = importlib.util.find_spec("requests") is not None
 ENV_KEYS = ("SARVAM_API_KEY", "SARVAM_API_BASE", "SARVAM_ASR_PATH", "SARVAM_ASR_MODEL")
@@ -31,6 +34,39 @@ class ParsingTests(unittest.TestCase):
         # The CLI's argparse choices hide this branch; library callers do not.
         with self.assertRaisesRegex(ProviderError, "mock, sarvam, whisper"):
             create_provider("deepgram")
+
+    def test_whisper_onnx_needs_a_model_directory(self) -> None:
+        with self.assertRaisesRegex(ProviderError, "--model"):
+            create_provider("whisper-onnx")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            self.assertRaisesRegex(ProviderError, "no encoder file"),
+        ):
+            create_provider("whisper-onnx", model=tmp)
+
+    def test_whisper_onnx_prefers_full_precision_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in (
+                "small-encoder.int8.onnx",
+                "small-encoder.onnx",
+                "small-decoder.int8.onnx",
+                "small-tokens.txt",
+            ):
+                (Path(tmp) / name).touch()
+            files = find_model_files(tmp)
+        self.assertEqual(Path(files["encoder"]).name, "small-encoder.onnx")
+        self.assertEqual(Path(files["decoder"]).name, "small-decoder.int8.onnx")
+
+    def test_wav_reader_scales_samples_and_refuses_long_clips(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, frames in (("ok.wav", 2), ("long.wav", 31)):
+                with wave.open(str(Path(tmp) / name), "wb") as handle:
+                    handle.setparams((1, 2, 1, 0, "NONE", ""))
+                    handle.writeframes(struct.pack("<h", -16384) * frames)
+            samples, rate = read_pcm16_mono(Path(tmp) / "ok.wav")
+            self.assertEqual((samples, rate), ([-0.5, -0.5], 1))
+            with self.assertRaisesRegex(ProviderError, "30s window"):
+                read_pcm16_mono(Path(tmp) / "long.wav")
 
     def test_extract_transcript_accepts_known_shapes(self) -> None:
         cases = [

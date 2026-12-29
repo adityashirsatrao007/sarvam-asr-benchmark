@@ -20,6 +20,11 @@ def create_provider(name: str, *, model: str | None = None, seed: int = 13) -> P
         from .whisper_local import WhisperProvider
 
         return WhisperProvider(model=model or "small")
+    if name == "whisper-onnx":
+        from .whisper_onnx import WhisperOnnxProvider
+
+        return WhisperOnnxProvider(model=model)
     raise ProviderError(
-        f"unknown provider '{name}' (expected one of: mock, sarvam, whisper)"
+        f"unknown provider '{name}' "
+        "(expected one of: mock, sarvam, whisper, whisper-onnx)"
     )

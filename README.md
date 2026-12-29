@@ -1,6 +1,18 @@
 # sarvam-asr-benchmark
 
-A small, reproducible **ASR evaluation harness for Indian-language speech** —
+**On 16 real clips, Whisper small matches Sarvam `saaras:v3` in English and falls
+far behind in Hindi.**
+
+| Language | Clips | Words | Sarvam WER | Whisper small WER | Gap (95% interval) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| English (LibriSpeech) | 10 | 254 | 0.079 | 0.079 | 0.000 (-0.021 to 0.012) |
+| Hindi (FLEURS) | 6 | 156 | 0.109 | 0.615 | 0.506 (0.405 to 0.649) |
+
+Lower is better. The sample is small and read aloud, so this shows a large Hindi
+gap on these clips and is not a ranking of the two systems.
+[Details and limits](#sarvam-and-whisper-on-the-same-clips).
+
+This repo is a small, reproducible **ASR evaluation harness for Indian-language speech** —
 micro-averaged **WER / CER broken down by language × domain**, with pluggable
 transcription providers (offline mock, Sarvam AI platform API, local
 Whisper) and zero required dependencies.
@@ -22,7 +34,7 @@ Four small Indian-language AI evaluation harnesses, each reproducible with no AP
 
 ```bash
 python3 scripts/make_sample_audio.py      # placeholder clips for the sample set
-PYTHONPATH=src python3 -m unittest discover -s tests -v   # 55 tests
+PYTHONPATH=src python3 -m unittest discover -s tests -v   # 63 tests
 PYTHONPATH=src python3 -m asrbench run --out results --quiet
 ```
 
@@ -54,7 +66,7 @@ wrote results/report.md
 > **These numbers are synthetic.** `mock` never opens an audio file — it
 > applies a seeded corruption to each reference transcript to exercise the
 > pipeline end-to-end without keys or GPUs. Real measurements come from the
-> `sarvam` and `whisper` providers below. The table above exists to prove the
+> `sarvam` and Whisper providers below. The table above exists to prove the
 > harness runs, not to claim anything about model quality.
 
 ---
@@ -66,6 +78,7 @@ wrote results/report.md
 | `mock` (default) | Seeded, deterministic transcript corruption — pipeline check | nothing (stdlib only) |
 | `sarvam` | Sarvam AI platform ASR (`saaras:v3`) | `SARVAM_API_KEY` + `pip install requests` |
 | `whisper` | Local `faster-whisper` baseline for comparison | `pip install faster-whisper` |
+| `whisper-onnx` | Local Whisper through ONNX Runtime, from weights on disk | `pip install sherpa-onnx` and an unpacked `sherpa-onnx-whisper-small` [release](https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models) |
 
 ```bash
 # real run against the Sarvam platform
@@ -105,12 +118,44 @@ SARVAM_API_KEY=... PYTHONPATH=src python3 -m asrbench run \
 ```
 
 Read this table as what it is: **an integration measurement, not a
-leaderboard claim** — n = 16, read-speech only, a single run, no confidence
-intervals. Clips are bundled under [`data/real/audio/`](data/real/) with
+leaderboard claim** — n = 16, read-speech only, a single run. Clips are bundled under [`data/real/audio/`](data/real/) with
 provenance and licence (both CC-BY 4.0, fetched 2026-10-03). A separate
 live pass over the 14 placeholder-tone clips went 14/14 (Marathi included):
 tones yield empty hypotheses and WER = 1.0 by construction, which is what a
 no-speech input *should* produce.
+
+## Sarvam and Whisper on the same clips
+
+Whisper small (full-precision ONNX export, CPU, greedy decoding, language given)
+on the 16 clips above. The Sarvam side is the saved run from 2026-10-03.
+
+| Language | Clips | Sarvam WER | Whisper WER | Gap (Whisper - Sarvam) | Sarvam CER | Whisper CER |
+| --- | ---: | --- | --- | --- | ---: | ---: |
+| en | 10 | 0.079 [0.036, 0.115] | 0.079 [0.035, 0.120] | 0.000 [-0.021, 0.012] | 0.035 | 0.041 |
+| hi | 6 | 0.109 [0.043, 0.190] | 0.615 [0.512, 0.739] | 0.506 [0.405, 0.649] | 0.039 | 0.324 |
+| all | 16 | 0.090 [0.053, 0.128] | 0.283 [0.152, 0.437] | 0.193 [0.069, 0.345] | 0.037 | 0.139 |
+
+Brackets are 95% bootstrap intervals over clips. The gap is paired, meaning both
+systems are resampled on the same clips.
+
+- Many Hindi errors are near-miss spellings (`कहाँ` written as `कहा`), which is why
+  Whisper's CER is about half its WER. WER counts each one as a full word error.
+- On one Hindi clip Whisper started repeating itself until it hit its token limit.
+  That clip is scored as it came out.
+- sherpa-onnx stops after 6 tokens per second of audio by default, which cut all six
+  Hindi clips short and pushed Hindi WER to 0.782. The provider lifts that cap and
+  keeps Whisper's own limit of 224 tokens.
+- Both datasets are public, so either system may have seen them in training.
+
+```bash
+PYTHONPATH=src python3 -m asrbench run --manifest data/real/manifest.csv \
+  --provider whisper-onnx --model ./sherpa-onnx-whisper-small --out results/whisper
+PYTHONPATH=src python3 -m asrbench compare \
+  results/live-real-speech/results.csv results/whisper/results.csv
+```
+
+Every transcript is in
+[`results/whisper-small-real-speech/`](results/whisper-small-real-speech/).
 
 ## Getting real data
 
@@ -158,11 +203,12 @@ src/asrbench/
   metrics.py                 WER / CER / edit distance (stdlib)
   manifest.py                CSV manifest loading + validation
   report.py                  micro-aggregation, CSV + markdown reports
-  cli.py                     `python3 -m asrbench {run,report}`
-  providers/                 mock · sarvam API · local whisper
-tests/                       55 unittest tests (offline)
+  compare.py                 paired comparison with bootstrap intervals
+  cli.py                     `python3 -m asrbench {run,report,compare}`
+  providers/                 mock · sarvam API · local whisper (two runtimes)
+tests/                       63 unittest tests (offline)
 results/                     generated (default outputs gitignored;
-                             the two live-run snapshots are committed)
+                             the real-run snapshots are committed)
 ```
 
 ## Limits, honestly
@@ -180,9 +226,9 @@ results/                     generated (default outputs gitignored;
 
 ## Roadmap
 
-- [ ] Whisper-vs-Sarvam table on the same `data/real` manifest
+- [x] Whisper-vs-Sarvam table on the same `data/real` manifest
 - [ ] Marathi real-speech manifest (Common Voice download) + larger n
-- [ ] Confidence intervals (bootstrap) on WER
+- [x] Confidence intervals (bootstrap) on WER
 - [ ] Code-mixed slice metrics (word-level script detection: Devanagari vs Latin)
 - [ ] Sign-error / latency columns for the platform API
 
